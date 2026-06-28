@@ -1,0 +1,1224 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ChargeNow — Smart EV Slot Finder</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300;400;500;600;700&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
+
+<!-- Leaflet CSS (free, open-source map) -->
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+
+<!-- 
+  ╔══════════════════════════════════════════════════════════╗
+  ║  CHARGENOW — EV CHARGING SLOT FINDER                    ║
+  ║  Frontend: Leaflet.js + OpenStreetMap (FREE, no key!)   ║
+  ║  Backend:  Python Flask + SQLite  (ev-backend.py)        ║
+  ║                                                          ║
+  ║  TO USE WITH LIVE BACKEND:                               ║
+  ║    1. pip install flask flask-cors                       ║
+  ║    2. python ev-backend.py                               ║
+  ║    3. Set BACKEND_URL = "http://localhost:5050" below    ║
+  ╚══════════════════════════════════════════════════════════╝
+-->
+
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+:root {
+  --bg: #080c18;
+  --bg2: #0f1623;
+  --bg3: #16202e;
+  --surface: #1d2b40;
+  --surface2: #253348;
+  --border: rgba(80,180,255,0.1);
+  --border2: rgba(80,180,255,0.22);
+  --accent: #38bdf8;
+  --accent2: #34d399;
+  --accent3: #f59e0b;
+  --text: #e2f0ff;
+  --text2: #7ea8cc;
+  --text3: #3d5a75;
+  --green: #34d399;
+  --amber: #f59e0b;
+  --red: #f43f5e;
+  --r: 12px;
+  --r2: 8px;
+}
+
+body {
+  font-family: 'Space Grotesk', sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+body::before {
+  content: '';
+  position: fixed; inset: 0;
+  background: linear-gradient(rgba(56,189,248,0.025) 1px, transparent 1px),
+              linear-gradient(90deg, rgba(56,189,248,0.025) 1px, transparent 1px);
+  background-size: 48px 48px;
+  pointer-events: none; z-index: 0;
+}
+
+nav {
+  position: sticky; top: 0; z-index: 50;
+  background: rgba(8,12,24,0.92);
+  backdrop-filter: blur(16px);
+  border-bottom: 0.5px solid var(--border2);
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 0.85rem 1.5rem;
+}
+.logo { display: flex; align-items: center; gap: 10px; font-size: 1.2rem; font-weight: 700; letter-spacing: -0.02em; }
+.logo-icon { width: 34px; height: 34px; background: linear-gradient(135deg, var(--accent), var(--accent2)); border-radius: 8px; display: flex; align-items: center; justify-content: center; font-size: 16px; }
+.logo em { font-style: normal; color: var(--accent); }
+.nav-right { display: flex; align-items: center; gap: 1rem; }
+.live-badge { display: flex; align-items: center; gap: 6px; font-size: 0.75rem; color: var(--text2); }
+.live-dot { width: 7px; height: 7px; background: var(--green); border-radius: 50%; animation: blink 2s infinite; }
+@keyframes blink { 0%,100%{opacity:1}50%{opacity:0.3} }
+.user-btn {
+  background: var(--surface); border: 0.5px solid var(--border2); color: var(--accent);
+  font-family: inherit; font-size: 0.8rem; font-weight: 600; padding: 0.4rem 1rem;
+  border-radius: 100px; cursor: pointer; transition: all 0.2s;
+  display: flex; align-items: center; gap: 6px;
+}
+.user-btn:hover { background: var(--surface2); }
+.user-avatar { width: 22px; height: 22px; background: var(--accent); border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 700; color: #080c18; }
+
+.shell {
+  position: relative; z-index: 1;
+  display: grid;
+  grid-template-columns: 420px 1fr;
+  height: calc(100vh - 57px);
+}
+
+.left-panel {
+  display: flex; flex-direction: column;
+  border-right: 0.5px solid var(--border);
+  overflow: hidden;
+}
+
+.search-area {
+  padding: 1rem;
+  border-bottom: 0.5px solid var(--border);
+  background: var(--bg2);
+}
+
+.search-row {
+  display: flex; gap: 0.5rem; margin-bottom: 0.75rem;
+}
+.search-input {
+  flex: 1; background: var(--bg3); border: 0.5px solid var(--border2);
+  color: var(--text); font-family: inherit; font-size: 0.85rem;
+  padding: 0.55rem 0.9rem; border-radius: var(--r2);
+  outline: none; transition: border-color 0.2s;
+}
+.search-input::placeholder { color: var(--text3); }
+.search-input:focus { border-color: var(--accent); }
+.locate-btn {
+  background: rgba(56,189,248,0.12); border: 0.5px solid rgba(56,189,248,0.3);
+  color: var(--accent); font-family: inherit; font-size: 0.8rem; font-weight: 600;
+  padding: 0.55rem 0.85rem; border-radius: var(--r2); cursor: pointer; transition: all 0.2s;
+  white-space: nowrap;
+}
+.locate-btn:hover { background: rgba(56,189,248,0.22); }
+
+.chips { display: flex; gap: 0.4rem; flex-wrap: wrap; }
+.chip {
+  background: var(--bg3); border: 0.5px solid var(--border); color: var(--text2);
+  font-family: inherit; font-size: 0.73rem; font-weight: 500;
+  padding: 0.3rem 0.75rem; border-radius: 100px; cursor: pointer; transition: all 0.18s;
+}
+.chip:hover, .chip.on { background: rgba(56,189,248,0.12); border-color: var(--accent); color: var(--accent); }
+
+.ai-rec {
+  margin: 1rem; padding: 0.9rem 1rem;
+  background: linear-gradient(120deg, rgba(56,189,248,0.07), rgba(52,211,153,0.05));
+  border: 0.5px solid rgba(56,189,248,0.25); border-radius: var(--r);
+  cursor: pointer; transition: border-color 0.2s;
+}
+.ai-rec:hover { border-color: var(--accent); }
+.ai-rec-top { display: flex; align-items: center; gap: 8px; margin-bottom: 0.35rem; }
+.ai-tag { font-size: 0.65rem; font-weight: 700; color: var(--accent); text-transform: uppercase; letter-spacing: 0.1em; }
+.ai-rec strong { font-size: 0.88rem; font-weight: 600; display: block; margin-bottom: 0.2rem; }
+.ai-rec p { font-size: 0.77rem; color: var(--text2); line-height: 1.45; }
+
+.station-list {
+  flex: 1; overflow-y: auto; padding: 0 1rem 1rem;
+}
+.station-list::-webkit-scrollbar { width: 4px; }
+.station-list::-webkit-scrollbar-track { background: transparent; }
+.station-list::-webkit-scrollbar-thumb { background: var(--surface2); border-radius: 2px; }
+
+.list-header {
+  display: flex; justify-content: space-between; align-items: center;
+  padding: 0.75rem 0 0.5rem;
+  font-size: 0.75rem; color: var(--text3); text-transform: uppercase; letter-spacing: 0.07em;
+}
+
+.scard {
+  background: var(--bg2); border: 0.5px solid var(--border);
+  border-radius: var(--r); padding: 1rem; margin-bottom: 0.75rem;
+  cursor: pointer; transition: all 0.22s; position: relative;
+  border-left: 2.5px solid transparent;
+}
+.scard::after {
+  content: ''; position: absolute; top: 0; left: 0; right: 0;
+  height: 1px; background: linear-gradient(90deg, transparent, rgba(56,189,248,0.25), transparent);
+  border-radius: var(--r) var(--r) 0 0; opacity: 0;
+  transition: opacity 0.2s;
+}
+.scard.rec { border-left-color: var(--accent); background: linear-gradient(135deg, rgba(56,189,248,0.04), var(--bg2)); }
+.scard.rec::after { opacity: 1; }
+.scard:hover { border-color: var(--border2); background: var(--bg3); transform: translateX(2px); }
+.scard.active { border-color: var(--accent); background: var(--bg3); border-left-color: var(--accent); }
+
+.scard-top { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 0.65rem; }
+.sname { font-size: 0.9rem; font-weight: 600; margin-bottom: 0.2rem; }
+.saddr { font-size: 0.73rem; color: var(--text2); }
+.score-pill {
+  background: var(--bg3); border: 0.5px solid var(--border2);
+  border-radius: 6px; padding: 0.2rem 0.5rem;
+  font-size: 0.7rem; font-weight: 700; font-family: 'DM Mono', monospace;
+  flex-shrink: 0; margin-left: 0.5rem;
+}
+.score-pill.hi { color: var(--green); border-color: rgba(52,211,153,0.3); }
+.score-pill.mid { color: var(--amber); border-color: rgba(245,158,11,0.3); }
+.score-pill.lo { color: var(--red); border-color: rgba(244,63,94,0.3); }
+
+.badges { display: flex; gap: 0.35rem; flex-wrap: wrap; margin-bottom: 0.65rem; }
+.badge {
+  font-size: 0.65rem; font-weight: 600; padding: 0.2rem 0.55rem;
+  border-radius: 100px; letter-spacing: 0.03em;
+}
+.b-rec { background: rgba(56,189,248,0.12); color: var(--accent); border: 0.5px solid rgba(56,189,248,0.25); }
+.b-fast { background: rgba(245,158,11,0.12); color: var(--amber); border: 0.5px solid rgba(245,158,11,0.25); }
+.b-dc { background: rgba(167,139,250,0.12); color: #a78bfa; border: 0.5px solid rgba(167,139,250,0.25); }
+.b-ac { background: rgba(52,211,153,0.1); color: var(--green); border: 0.5px solid rgba(52,211,153,0.2); }
+
+.meta-row { display: grid; grid-template-columns: repeat(3,1fr); gap: 0.5rem; margin-bottom: 0.65rem; }
+.meta { }
+.mlabel { font-size: 0.62rem; color: var(--text3); text-transform: uppercase; letter-spacing: 0.07em; margin-bottom: 0.1rem; }
+.mval { font-size: 0.85rem; font-weight: 600; font-family: 'DM Mono', monospace; }
+.mval.g { color: var(--green); }
+.mval.a { color: var(--amber); }
+.mval.r { color: var(--red); }
+
+.slot-track { margin-bottom: 0.65rem; }
+.slot-track-label { display: flex; justify-content: space-between; font-size: 0.67rem; color: var(--text3); margin-bottom: 0.3rem; }
+.track { display: flex; gap: 2px; }
+.seg { flex: 1; height: 5px; border-radius: 3px; background: var(--surface); }
+.seg.f { background: var(--green); }
+.seg.b { background: var(--amber); }
+.seg.x { background: var(--red); }
+
+.scard-btns { display: flex; gap: 0.5rem; }
+.btn-book {
+  flex: 1; background: var(--accent); color: #080c18;
+  font-family: inherit; font-size: 0.8rem; font-weight: 700;
+  border: none; border-radius: var(--r2); padding: 0.5rem 0.75rem;
+  cursor: pointer; transition: all 0.18s;
+}
+.btn-book:hover { background: #7dd3fc; }
+.btn-book:disabled { background: var(--surface); color: var(--text3); cursor: not-allowed; }
+.btn-det {
+  background: transparent; border: 0.5px solid var(--border2); color: var(--text2);
+  font-family: inherit; font-size: 0.8rem; font-weight: 500;
+  border-radius: var(--r2); padding: 0.5rem 0.75rem; cursor: pointer; transition: all 0.18s;
+}
+.btn-det:hover { border-color: var(--accent); color: var(--accent); }
+
+/* ─── Map panel ─── */
+#map {
+  width: 100%; height: 100%;
+  background: var(--bg3);
+  z-index: 1;
+}
+
+/* Override Leaflet popup styles */
+.leaflet-popup-content-wrapper {
+  background: #0f1623 !important;
+  border: 1px solid rgba(56,189,248,0.3) !important;
+  border-radius: 8px !important;
+  box-shadow: 0 8px 32px rgba(0,0,0,0.5) !important;
+  padding: 0 !important;
+}
+.leaflet-popup-content {
+  margin: 0 !important;
+  width: auto !important;
+}
+.leaflet-popup-tip {
+  background: #0f1623 !important;
+}
+.leaflet-popup-close-button {
+  color: #7ea8cc !important;
+  font-size: 16px !important;
+  top: 6px !important; right: 8px !important;
+}
+.leaflet-popup-close-button:hover { color: #e2f0ff !important; }
+
+/* Dark tile layer attribution */
+.leaflet-control-attribution {
+  background: rgba(8,12,24,0.8) !important;
+  color: #3d5a75 !important;
+  font-size: 10px !important;
+}
+.leaflet-control-attribution a { color: #38bdf8 !important; }
+.leaflet-control-zoom a {
+  background: #1d2b40 !important;
+  color: #38bdf8 !important;
+  border-color: rgba(80,180,255,0.2) !important;
+}
+.leaflet-control-zoom a:hover { background: #253348 !important; }
+
+.iw-content { font-family: 'Space Grotesk', sans-serif; min-width: 200px; padding: 12px 16px; }
+.iw-name { font-size: 13px; font-weight: 600; color: #e2f0ff; margin-bottom: 4px; }
+.iw-addr { font-size: 11px; color: #7ea8cc; margin-bottom: 8px; }
+.iw-row { display: flex; justify-content: space-between; font-size: 11px; margin-bottom: 3px; }
+.iw-row .l { color: #7ea8cc; }
+.iw-row .v { font-weight: 600; }
+.iw-btn { margin-top: 10px; width: 100%; background: #38bdf8; color: #080c18; border: none; border-radius: 5px; padding: 6px 0; font-weight: 700; font-size: 12px; cursor: pointer; font-family: 'Space Grotesk', sans-serif; }
+.iw-btn:hover { background: #7dd3fc; }
+
+/* ─── Slot drawer ─── */
+.slot-drawer {
+  position: absolute; bottom: 0; right: 0; left: 0;
+  background: var(--bg2); border-top: 0.5px solid var(--border2);
+  padding: 1.25rem 1.5rem;
+  transform: translateY(100%); transition: transform 0.3s ease;
+  z-index: 20;
+}
+.slot-drawer.open { transform: translateY(0); }
+.drawer-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; }
+.drawer-header h3 { font-size: 0.9rem; font-weight: 600; }
+.drawer-close { background: none; border: none; color: var(--text2); font-size: 1.2rem; cursor: pointer; padding: 0 0.25rem; }
+.time-grid { display: grid; grid-template-columns: repeat(8,1fr); gap: 0.4rem; margin-bottom: 1rem; }
+.tslot {
+  background: var(--bg3); border: 0.5px solid var(--border);
+  border-radius: 6px; padding: 0.4rem 0.2rem; text-align: center;
+  font-size: 0.68rem; font-family: 'DM Mono', monospace;
+  cursor: pointer; transition: all 0.15s; color: var(--text2);
+}
+.tslot.free { color: var(--green); border-color: rgba(52,211,153,0.25); background: rgba(52,211,153,0.05); }
+.tslot.busy { color: var(--amber); border-color: rgba(245,158,11,0.2); }
+.tslot.full { color: var(--text3); border-color: var(--border); opacity: 0.4; cursor: not-allowed; }
+.tslot.picked { background: rgba(56,189,248,0.18); border-color: var(--accent); color: var(--accent); }
+.tslot:hover:not(.full):not(.picked) { border-color: var(--border2); }
+.drawer-book {
+  background: linear-gradient(135deg, var(--accent), var(--accent2));
+  color: #080c18; font-family: inherit; font-size: 0.85rem; font-weight: 700;
+  border: none; border-radius: var(--r2); padding: 0.65rem 2rem;
+  cursor: pointer; transition: opacity 0.2s;
+}
+.drawer-book:hover { opacity: 0.88; }
+.drawer-book:disabled { opacity: 0.35; cursor: not-allowed; }
+
+/* ─── Modal ─── */
+.overlay {
+  position: fixed; inset: 0; background: rgba(8,12,24,0.82);
+  backdrop-filter: blur(6px); z-index: 200; display: none;
+  align-items: center; justify-content: center; padding: 1rem;
+}
+.overlay.show { display: flex; }
+.modal {
+  background: var(--bg2); border: 0.5px solid var(--border2);
+  border-radius: 16px; padding: 1.75rem; max-width: 460px; width: 100%;
+  position: relative; animation: mIn 0.28s ease;
+}
+@keyframes mIn { from{opacity:0;transform:scale(0.95) translateY(8px)} to{opacity:1;transform:none} }
+.modal-x {
+  position: absolute; top: 1rem; right: 1rem;
+  background: var(--bg3); border: 0.5px solid var(--border); color: var(--text2);
+  width: 28px; height: 28px; border-radius: 50%; font-size: 0.9rem;
+  cursor: pointer; display: flex; align-items: center; justify-content: center; transition: all 0.2s;
+}
+.modal-x:hover { color: var(--text); border-color: var(--border2); }
+.modal h2 { font-size: 1.05rem; font-weight: 700; margin-bottom: 0.25rem; }
+.modal-sub { font-size: 0.8rem; color: var(--text2); margin-bottom: 1.35rem; }
+.info-row { display: flex; justify-content: space-between; align-items: center; padding: 0.55rem 0; border-bottom: 0.5px solid var(--border); font-size: 0.82rem; }
+.info-row:last-of-type { border: none; }
+.info-row .lbl { color: var(--text2); }
+.info-row .val { font-weight: 600; font-family: 'DM Mono', monospace; }
+.total-row { background: var(--bg3); border-radius: var(--r2); padding: 0.85rem 1rem; margin: 1rem 0; display: flex; justify-content: space-between; align-items: center; }
+.total-row .lbl { font-size: 0.82rem; color: var(--text2); }
+.total-row .val { font-size: 1.1rem; font-weight: 700; color: var(--accent); font-family: 'DM Mono', monospace; }
+.btn-confirm {
+  width: 100%; background: linear-gradient(135deg, var(--accent), var(--accent2));
+  color: #080c18; font-family: inherit; font-size: 0.88rem; font-weight: 700;
+  border: none; border-radius: var(--r2); padding: 0.78rem; cursor: pointer; transition: opacity 0.2s;
+}
+.btn-confirm:hover { opacity: 0.88; }
+
+.user-form label { display: block; font-size: 0.75rem; color: var(--text2); margin-bottom: 0.3rem; margin-top: 0.75rem; }
+.user-form input {
+  width: 100%; background: var(--bg3); border: 0.5px solid var(--border2);
+  color: var(--text); font-family: inherit; font-size: 0.85rem;
+  padding: 0.55rem 0.85rem; border-radius: var(--r2); outline: none; transition: border-color 0.2s;
+}
+.user-form input:focus { border-color: var(--accent); }
+
+.success-view { text-align: center; padding: 0.5rem 0; display: none; }
+.success-view.show { display: block; }
+.success-ring { width: 62px; height: 62px; border-radius: 50%; background: linear-gradient(135deg, rgba(52,211,153,0.2), rgba(56,189,248,0.2)); border: 1px solid rgba(52,211,153,0.35); display: flex; align-items: center; justify-content: center; font-size: 1.8rem; margin: 0 auto 1rem; }
+.booking-code { font-family: 'DM Mono', monospace; font-size: 1rem; letter-spacing: 0.12em; color: var(--accent); background: var(--bg3); border-radius: var(--r2); padding: 0.7rem; margin: 0.75rem 0; }
+
+.toast {
+  position: fixed; bottom: 1.5rem; right: 1.5rem; z-index: 999;
+  background: var(--surface2); border: 0.5px solid var(--border2);
+  border-radius: var(--r2); padding: 0.75rem 1.1rem;
+  font-size: 0.83rem; color: var(--text); box-shadow: 0 8px 32px rgba(0,0,0,0.4);
+  transform: translateY(20px); opacity: 0; transition: all 0.3s;
+  pointer-events: none;
+}
+.toast.show { transform: translateY(0); opacity: 1; }
+.toast.ok { border-left: 3px solid var(--green); }
+.toast.err { border-left: 3px solid var(--red); }
+
+.skeleton { background: linear-gradient(90deg, var(--surface) 25%, var(--surface2) 50%, var(--surface) 75%); background-size: 200% 100%; animation: skel 1.4s infinite; border-radius: 4px; }
+@keyframes skel { 0%{background-position:200% 0} 100%{background-position:-200% 0} }
+.skel-card { height: 160px; border-radius: var(--r); margin-bottom: 0.75rem; }
+
+.backend-banner {
+  background: rgba(245,158,11,0.08); border-bottom: 0.5px solid rgba(245,158,11,0.2);
+  padding: 0.4rem 1rem; font-size: 0.73rem; color: var(--amber);
+  text-align: center; display: none;
+}
+
+
+/* ─── Geocode suggestions dropdown ─── */
+.geo-suggestions {
+  position: absolute; top: calc(100% + 4px); left: 0; right: 0;
+  background: var(--bg2); border: 0.5px solid var(--border2);
+  border-radius: var(--r2); z-index: 100; overflow: hidden;
+  box-shadow: 0 8px 24px rgba(0,0,0,0.45);
+  display: none;
+}
+.geo-suggestions.show { display: block; }
+.geo-sugg-item {
+  padding: 0.55rem 0.85rem; font-size: 0.8rem; color: var(--text2);
+  cursor: pointer; border-bottom: 0.5px solid var(--border);
+  transition: background 0.15s;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.geo-sugg-item:last-child { border-bottom: none; }
+.geo-sugg-item:hover { background: var(--bg3); color: var(--text); }
+.geo-sugg-item strong { color: var(--accent); }
+@keyframes spin { to { transform: translateY(-50%) rotate(360deg); } }
+
+@media (max-width: 900px) {
+  .shell { grid-template-columns: 1fr; grid-template-rows: auto 400px; }
+  .left-panel { height: auto; max-height: 55vh; }
+  .slot-drawer { left: 0; }
+  .time-grid { grid-template-columns: repeat(4,1fr); }
+}
+</style>
+</head>
+<body>
+
+<div class="backend-banner" id="backend-banner">
+  ⚠️ Backend offline — showing demo data. Run <code>python ev-backend.py</code> to connect live data &amp; user accounts.
+</div>
+
+<nav>
+  <div class="logo">
+    <div class="logo-icon">⚡</div>
+    Charge<em>Now</em>
+  </div>
+  <div class="nav-right">
+    <div class="live-badge"><div class="live-dot"></div>Live data</div>
+    <button class="user-btn" onclick="openUserModal()">
+      <div class="user-avatar" id="user-avatar">?</div>
+      <span id="user-btn-label">Sign In</span>
+    </button>
+  </div>
+</nav>
+
+<div class="shell">
+  <div class="left-panel">
+    <div class="search-area">
+      <div class="search-row">
+        <div style="position:relative;flex:1;min-width:0">
+          <input class="search-input" id="search-input" placeholder="📍 Search city or address..."
+            oninput="onSearchInput()"
+            onkeydown="if(event.key==='Enter')geocodeAndPan()"
+            autocomplete="off"
+            style="width:100%;padding-right:2rem">
+          <div id="geo-spinner" style="display:none;position:absolute;right:8px;top:50%;transform:translateY(-50%);width:14px;height:14px;border:2px solid rgba(56,189,248,0.3);border-top-color:#38bdf8;border-radius:50%;animation:spin .7s linear infinite"></div>
+          <div id="geo-suggestions" class="geo-suggestions"></div>
+        </div>
+        <button class="locate-btn" onclick="geocodeAndPan()" title="Search location">🔍</button>
+        <button class="locate-btn" onclick="locateMe()" title="Use my location">📡</button>
+      </div>
+      <div class="chips">
+        <button class="chip on" onclick="chipFilter(this,'all')">All</button>
+        <button class="chip" onclick="chipFilter(this,'DC')">DC Fast</button>
+        <button class="chip" onclick="chipFilter(this,'AC')">AC</button>
+        <button class="chip" onclick="chipFilter(this,'avail')">Available</button>
+        <button class="chip" onclick="sortStations('score')">🤖 AI Score</button>
+        <button class="chip" onclick="sortStations('dist')">📏 Distance</button>
+      </div>
+    </div>
+
+    <div class="ai-rec" id="ai-rec" onclick="recClick()" style="display:none">
+      <div class="ai-rec-top">
+        <div style="font-size:1rem">🤖</div>
+        <div class="ai-tag">AI Recommendation</div>
+      </div>
+      <strong id="ai-rec-name">—</strong>
+      <p id="ai-rec-desc">—</p>
+    </div>
+
+    <div class="station-list" id="station-list">
+      <div class="list-header"><span>Stations</span><span id="list-count">Loading...</span></div>
+      <div class="skeleton skel-card"></div>
+      <div class="skeleton skel-card"></div>
+      <div class="skeleton skel-card"></div>
+    </div>
+  </div>
+
+  <div style="position:relative; flex:1; overflow:hidden;">
+    <div id="map"></div>
+    <div class="slot-drawer" id="slot-drawer">
+      <div class="drawer-header">
+        <div>
+          <h3 id="drawer-title">Select a time slot</h3>
+          <div style="font-size:0.75rem; color:var(--text2)" id="drawer-sub"></div>
+        </div>
+        <button class="drawer-close" onclick="closeDrawer()">✕</button>
+      </div>
+      <div class="time-grid" id="time-grid"></div>
+      <button class="drawer-book" id="drawer-book-btn" onclick="openBookingModal()" disabled>Choose a slot to book</button>
+    </div>
+  </div>
+</div>
+
+<!-- Booking modal -->
+<div class="overlay" id="booking-overlay">
+  <div class="modal">
+    <button class="modal-x" onclick="closeModal('booking-overlay')">✕</button>
+    <div id="booking-form-view">
+      <h2>Confirm Booking</h2>
+      <p class="modal-sub" id="bm-sub">Review your slot details</p>
+      <div class="info-row"><span class="lbl">Station</span><span class="val" id="bm-station" style="font-size:0.78rem;max-width:220px;text-align:right"></span></div>
+      <div class="info-row"><span class="lbl">Date</span><span class="val" id="bm-date"></span></div>
+      <div class="info-row"><span class="lbl">Time Slot</span><span class="val" id="bm-time" style="color:var(--accent)"></span></div>
+      <div class="info-row"><span class="lbl">Charger</span><span class="val" id="bm-type"></span></div>
+      <div class="info-row"><span class="lbl">Duration</span><span class="val">30 min</span></div>
+      <div class="info-row"><span class="lbl">Rate</span><span class="val" id="bm-rate"></span></div>
+      <div class="total-row">
+        <span class="lbl">Estimated Cost</span>
+        <span class="val" id="bm-cost">₹0</span>
+      </div>
+      <div style="font-size:0.72rem;color:var(--text3);margin-bottom:0.6rem;text-transform:uppercase;letter-spacing:0.06em">Pick time slot</div>
+      <div class="time-grid" id="modal-time-grid" style="margin-bottom:1rem;grid-template-columns:repeat(4,1fr)"></div>
+      <button class="btn-confirm" onclick="confirmBooking()">⚡ Confirm &amp; Book</button>
+    </div>
+    <div class="success-view" id="booking-success">
+      <div class="success-ring">✅</div>
+      <h2>Slot Confirmed!</h2>
+      <p style="font-size:0.82rem;color:var(--text2);margin:0.4rem 0 0.75rem">Your EV charging slot is booked.</p>
+      <div class="booking-code" id="booking-code">CHN-XXXXXX</div>
+      <p style="font-size:0.73rem;color:var(--text3);margin-bottom:1.25rem">Show this code at the station charger terminal.</p>
+      <button class="btn-confirm" onclick="closeModal('booking-overlay');showUserBookings()">View My Bookings</button>
+    </div>
+  </div>
+</div>
+
+<!-- User modal -->
+<div class="overlay" id="user-overlay">
+  <div class="modal" style="max-width:400px">
+    <button class="modal-x" onclick="closeModal('user-overlay')">✕</button>
+    <div id="user-signin-view">
+      <h2>Sign In / Register</h2>
+      <p class="modal-sub">Your bookings are saved to your account</p>
+      <div class="user-form">
+        <label>Full Name</label>
+        <input type="text" id="u-name" placeholder="Athang Kumar">
+        <label>Email</label>
+        <input type="email" id="u-email" placeholder="you@example.com">
+        <label>Phone</label>
+        <input type="tel" id="u-phone" placeholder="+91 98765 43210">
+        <label>Vehicle Model</label>
+        <input type="text" id="u-vehicle" placeholder="Tata Nexon EV / Ather 450X">
+      </div>
+      <button class="btn-confirm" style="margin-top:1.25rem" onclick="saveUser()">Save &amp; Continue</button>
+    </div>
+    <div id="user-profile-view" style="display:none">
+      <h2>My Profile</h2>
+      <p class="modal-sub" id="up-email"></p>
+      <div class="info-row"><span class="lbl">Vehicle</span><span class="val" id="up-vehicle"></span></div>
+      <div class="info-row"><span class="lbl">Phone</span><span class="val" id="up-phone"></span></div>
+      <div style="margin-top:1rem">
+        <div style="font-size:0.75rem;color:var(--text3);text-transform:uppercase;letter-spacing:0.06em;margin-bottom:0.6rem">My Bookings</div>
+        <div id="my-bookings-list"></div>
+      </div>
+      <button class="btn-confirm" style="margin-top:1rem;background:var(--surface);color:var(--text)" onclick="signOut()">Sign Out</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<!-- Leaflet JS (free, open-source — no API key needed) -->
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+<script>
+// ═══════════════════════════════════════════════════════════
+// CONFIGURATION
+// ═══════════════════════════════════════════════════════════
+const BACKEND_URL    = ""; // set to "http://localhost:5050" for live backend
+const GEOCODE_API_KEY = "6a25d229b478c731988802url071a07"; // get free key at https://geocode.maps.co  (leave "" to still search without key — rate limited)
+
+// ═══════════════════════════════════════════════════════════
+// DEMO DATA
+// ═══════════════════════════════════════════════════════════
+const DEMO_STATIONS = [
+  { id:"st-001", name:"Tata Power — MIDC Chandrapur", address:"Industrial Estate, MIDC Rd", lat:20.4498, lng:79.2902, total_slots:6, charger_type:"DC", power_kw:50, rate_per_unit:18, operator:"Tata Power", distance_km:1.77, free_slots:4, busy_slots:1, wait_min:0, score:94,
+    slots:[{id:"s1a",time_label:"Now",status:"free"},{id:"s1b",time_label:"3:30",status:"free"},{id:"s1c",time_label:"4:00",status:"free"},{id:"s1d",time_label:"4:30",status:"free"},{id:"s1e",time_label:"5:00",status:"busy"},{id:"s1f",time_label:"5:30",status:"busy"},{id:"s1g",time_label:"6:00",status:"full"},{id:"s1h",time_label:"6:30",status:"full"}]},
+  { id:"st-002", name:"EESL Station — Bus Stand Sq.", address:"Near Bus Stand, Chandrapur", lat:20.4621, lng:79.2975, total_slots:4, charger_type:"AC", power_kw:22, rate_per_unit:14, operator:"EESL", distance_km:0.32, free_slots:3, busy_slots:1, wait_min:0, score:76,
+    slots:[{id:"s2a",time_label:"Now",status:"busy"},{id:"s2b",time_label:"3:30",status:"free"},{id:"s2c",time_label:"4:00",status:"free"},{id:"s2d",time_label:"4:30",status:"free"},{id:"s2e",time_label:"5:00",status:"full"},{id:"s2f",time_label:"5:30",status:"busy"},{id:"s2g",time_label:"6:00",status:"free"},{id:"s2h",time_label:"6:30",status:"free"}]},
+  { id:"st-003", name:"MahaVitaran — Mul Road", address:"Mul Road Junction, Chandrapur", lat:20.4553, lng:79.3102, total_slots:4, charger_type:"DC", power_kw:25, rate_per_unit:16, operator:"MahaVitaran", distance_km:1.8, free_slots:3, busy_slots:1, wait_min:8, score:68,
+    slots:[{id:"s3a",time_label:"Now",status:"free"},{id:"s3b",time_label:"3:30",status:"free"},{id:"s3c",time_label:"4:00",status:"busy"},{id:"s3d",time_label:"4:30",status:"free"},{id:"s3e",time_label:"5:00",status:"busy"},{id:"s3f",time_label:"5:30",status:"full"},{id:"s3g",time_label:"6:00",status:"free"},{id:"s3h",time_label:"6:30",status:"free"}]},
+  { id:"st-004", name:"Adani EV Hub — Gandhi Chowk", address:"Gandhi Chowk Main Rd, Chandrapur", lat:20.4690, lng:79.3038, total_slots:8, charger_type:"DC", power_kw:150, rate_per_unit:22, operator:"Adani", distance_km:2.8, free_slots:0, busy_slots:3, wait_min:35, score:31,
+    slots:[{id:"s4a",time_label:"Now",status:"full"},{id:"s4b",time_label:"3:30",status:"full"},{id:"s4c",time_label:"4:00",status:"full"},{id:"s4d",time_label:"4:30",status:"busy"},{id:"s4e",time_label:"5:00",status:"free"},{id:"s4f",time_label:"5:30",status:"free"},{id:"s4g",time_label:"6:00",status:"free"},{id:"s4h",time_label:"6:30",status:"free"}]},
+  { id:"st-005", name:"ChargeZone — Civil Lines", address:"Civil Lines, Chandrapur", lat:20.4582, lng:79.2850, total_slots:6, charger_type:"AC", power_kw:7, rate_per_unit:12, operator:"ChargeZone", distance_km:1.1, free_slots:3, busy_slots:2, wait_min:5, score:72,
+    slots:[{id:"s5a",time_label:"Now",status:"free"},{id:"s5b",time_label:"3:30",status:"free"},{id:"s5c",time_label:"4:00",status:"free"},{id:"s5d",time_label:"4:30",status:"busy"},{id:"s5e",time_label:"5:00",status:"busy"},{id:"s5f",time_label:"5:30",status:"full"},{id:"s5g",time_label:"6:00",status:"full"},{id:"s5h",time_label:"6:30",status:"free"}]},
+];
+
+// ═══════════════════════════════════════════════════════════
+// STATE
+// ═══════════════════════════════════════════════════════════
+let map, markers = {}, popups = {};
+let stations = [];
+let userLat = 20.4647, userLng = 79.2961;
+let activeStation = null;
+let pickedSlot = null;
+let bookingStation = null;
+let currentUser = JSON.parse(localStorage.getItem('ev_user') || 'null');
+let backendOnline = false;
+let chipMode = 'all';
+
+// ═══════════════════════════════════════════════════════════
+// BACKEND API
+// ═══════════════════════════════════════════════════════════
+async function apiFetch(path, opts = {}) {
+  try {
+    const r = await fetch(BACKEND_URL + path, {
+      headers: { 'Content-Type': 'application/json' },
+      ...opts
+    });
+    if (!r.ok) throw new Error(r.status);
+    return await r.json();
+  } catch { return null; }
+}
+
+async function loadStations() {
+  if (BACKEND_URL) {
+    const data = await apiFetch(`/api/stations?lat=${userLat}&lng=${userLng}`);
+    if (data) { backendOnline = true; return data; }
+  }
+  document.getElementById('backend-banner').style.display = 'block';
+  return DEMO_STATIONS;
+}
+
+// ═══════════════════════════════════════════════════════════
+// LEAFLET MAP INIT (replaces Google Maps — free, no key!)
+// ═══════════════════════════════════════════════════════════
+function initMap() {
+  map = L.map('map', {
+    center: [userLat, userLng],
+    zoom: 14,
+    zoomControl: true,
+  });
+
+  // Dark tile layer using CartoDB Dark Matter (free, no API key)
+  L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>',
+    subdomains: 'abcd',
+    maxZoom: 20
+  }).addTo(map);
+
+  // User location marker (pulsing circle)
+  const userIcon = L.divIcon({
+    className: '',
+    html: `<div style="
+      width:16px;height:16px;background:#38bdf8;border-radius:50%;
+      border:3px solid #080c18;box-shadow:0 0 0 4px rgba(56,189,248,0.25);
+      animation:pulse 2s infinite;
+    "></div>
+    <style>@keyframes pulse{0%,100%{box-shadow:0 0 0 4px rgba(56,189,248,0.25)}50%{box-shadow:0 0 0 8px rgba(56,189,248,0.08)}}</style>`,
+    iconSize: [16, 16],
+    iconAnchor: [8, 8],
+  });
+  L.marker([userLat, userLng], { icon: userIcon, zIndexOffset: 999 })
+    .addTo(map)
+    .bindTooltip('📍 You are here', { permanent: false, className: 'leaflet-dark-tooltip' });
+
+  fetchAndRender();
+}
+
+async function fetchAndRender() {
+  stations = await loadStations();
+  renderList();
+  renderMapMarkers();
+  renderAIBanner();
+}
+
+function markerColor(s) {
+  if (s.free_slots === 0) return '#f43f5e';
+  if (s.free_slots <= 1) return '#f59e0b';
+  return '#34d399';
+}
+
+function markerSize(s) {
+  return s.id === activeStation?.id ? 16 : 12;
+}
+
+function renderMapMarkers() {
+  // Remove old markers
+  Object.values(markers).forEach(m => map.removeLayer(m));
+  markers = {}; popups = {};
+
+  stations.forEach(s => {
+    const color = markerColor(s);
+    const size = markerSize(s);
+    const isActive = s.id === activeStation?.id;
+    const isRec = stations[0]?.id === s.id;
+
+    // Custom circle marker icon
+    const icon = L.divIcon({
+      className: '',
+      html: `<div style="
+        width:${size}px;height:${size}px;
+        background:${color};border-radius:50%;
+        border:2.5px solid #080c18;
+        box-shadow:0 2px 8px rgba(0,0,0,0.5)${isActive ? ',0 0 0 4px rgba(56,189,248,0.3)' : ''};
+        transition:all 0.2s;
+      "></div>`,
+      iconSize: [size, size],
+      iconAnchor: [size/2, size/2],
+    });
+
+    const marker = L.marker([s.lat, s.lng], { icon, zIndexOffset: s.score }).addTo(map);
+
+    // Add recommendation ring circle
+    if (isRec) {
+      L.circle([s.lat, s.lng], {
+        radius: 150,
+        color: '#38bdf8',
+        weight: 1,
+        opacity: 0.4,
+        fillColor: '#38bdf8',
+        fillOpacity: 0.04,
+      }).addTo(map);
+    }
+
+    // Popup content
+    const popupContent = `
+      <div class="iw-content">
+        <div class="iw-name">${s.name}</div>
+        <div class="iw-addr">${s.address}</div>
+        <div class="iw-row"><span class="l">Distance</span><span class="v">${s.distance_km} km</span></div>
+        <div class="iw-row"><span class="l">Free Slots</span><span class="v" style="color:${color}">${s.free_slots}/${s.total_slots}</span></div>
+        <div class="iw-row"><span class="l">Wait</span><span class="v">${s.wait_min} min</span></div>
+        <div class="iw-row"><span class="l">AI Score</span><span class="v">${s.score}</span></div>
+        <button class="iw-btn" onclick="selectStation('${s.id}')">⚡ Book Slot</button>
+      </div>`;
+
+    const popup = L.popup({ maxWidth: 240, className: 'chargenow-popup' })
+      .setContent(popupContent);
+
+    marker.bindPopup(popup);
+    marker.on('click', () => {
+      selectStation(s.id);
+    });
+
+    markers[s.id] = marker;
+    popups[s.id] = popup;
+  });
+}
+
+function refreshMarkerIcon(stationId) {
+  const s = stations.find(st => st.id === stationId);
+  if (!s || !markers[s.id]) return;
+  const color = markerColor(s);
+  const isActive = s.id === activeStation?.id;
+  const size = isActive ? 16 : 12;
+  markers[s.id].setIcon(L.divIcon({
+    className: '',
+    html: `<div style="
+      width:${size}px;height:${size}px;
+      background:${color};border-radius:50%;
+      border:2.5px solid #080c18;
+      box-shadow:0 2px 8px rgba(0,0,0,0.5)${isActive ? ',0 0 0 4px rgba(56,189,248,0.3)' : ''};
+    "></div>`,
+    iconSize: [size, size],
+    iconAnchor: [size/2, size/2],
+  }));
+}
+
+function renderAIBanner() {
+  if (!stations.length) return;
+  const best = stations[0];
+  document.getElementById('ai-rec').style.display = 'block';
+  document.getElementById('ai-rec-name').textContent = `Book ${best.name} (${best.distance_km}km away)`;
+  document.getElementById('ai-rec-desc').textContent =
+    `Best score ${best.score} — ${best.free_slots} free slots, ${best.wait_min} min wait. ₹${best.rate_per_unit}/unit · ${best.power_kw}kW ${best.charger_type}.`;
+}
+
+function recClick() {
+  if (stations.length) selectStation(stations[0].id);
+}
+
+// ═══════════════════════════════════════════════════════════
+// STATION LIST
+// ═══════════════════════════════════════════════════════════
+function renderList(list = null) {
+  const data = list || stations;
+  const query = document.getElementById('search-input').value.toLowerCase();
+
+  let filtered = data.filter(s => {
+    if (query && !s.name.toLowerCase().includes(query) && !s.address.toLowerCase().includes(query)) return false;
+    if (chipMode === 'DC' && s.charger_type !== 'DC') return false;
+    if (chipMode === 'AC' && s.charger_type !== 'AC') return false;
+    if (chipMode === 'avail' && s.free_slots === 0) return false;
+    return true;
+  });
+
+  const el = document.getElementById('station-list');
+  el.innerHTML = `<div class="list-header"><span>Nearby Stations</span><span id="list-count">${filtered.length} found</span></div>` +
+    filtered.map(s => stationCard(s)).join('');
+}
+
+function stationCard(s) {
+  const scoreClass = s.score >= 75 ? 'hi' : s.score >= 50 ? 'mid' : 'lo';
+  const waitColor = s.wait_min === 0 ? 'g' : s.wait_min < 15 ? 'a' : 'r';
+  const freeColor = s.free_slots >= 3 ? 'g' : s.free_slots >= 1 ? 'a' : 'r';
+  const isRec = stations[0]?.id === s.id;
+  const segs = s.slots.map(sl =>
+    `<div class="seg ${sl.status==='free'?'f':sl.status==='busy'?'b':'x'}"></div>`
+  ).join('');
+  const badges = [
+    isRec ? '<span class="badge b-rec">⭐ Best Pick</span>' : '',
+    s.charger_type === 'DC' ? `<span class="badge b-dc">DC ${s.power_kw}kW</span>` : `<span class="badge b-ac">AC ${s.power_kw}kW</span>`,
+    s.power_kw >= 50 ? '<span class="badge b-fast">⚡ Fast</span>' : '',
+  ].filter(Boolean).join('');
+
+  return `
+  <div class="scard${isRec?' rec':''}${activeStation?.id===s.id?' active':''}" id="card-${s.id}" onclick="selectStation('${s.id}')">
+    <div class="scard-top">
+      <div style="flex:1;min-width:0">
+        <div class="sname">${s.name}</div>
+        <div class="saddr">${s.address} · ${s.distance_km} km</div>
+      </div>
+      <div class="score-pill ${scoreClass}">${s.score}</div>
+    </div>
+    <div class="badges">${badges}</div>
+    <div class="meta-row">
+      <div class="meta"><div class="mlabel">Distance</div><div class="mval">${s.distance_km}km</div></div>
+      <div class="meta"><div class="mlabel">Wait</div><div class="mval ${waitColor}">${s.wait_min}m</div></div>
+      <div class="meta"><div class="mlabel">Free</div><div class="mval ${freeColor}">${s.free_slots}/${s.total_slots}</div></div>
+    </div>
+    <div class="slot-track">
+      <div class="slot-track-label"><span>Availability</span><span style="color:${s.free_slots>0?'var(--green)':'var(--red)'}">${s.free_slots} free</span></div>
+      <div class="track">${segs}</div>
+    </div>
+    <div class="scard-btns">
+      <button class="btn-book" ${s.free_slots===0?'disabled':''} onclick="event.stopPropagation();openSlotDrawer('${s.id}')">
+        ${s.free_slots===0?'Station Full':'⚡ Book Slot'}
+      </button>
+      <button class="btn-det" onclick="event.stopPropagation();selectStation('${s.id}')">Map</button>
+    </div>
+  </div>`;
+}
+
+function selectStation(id) {
+  const prev = activeStation?.id;
+  activeStation = stations.find(s => s.id === id);
+  if (!activeStation) return;
+
+  document.querySelectorAll('.scard').forEach(c => c.classList.remove('active'));
+  const card = document.getElementById('card-'+id);
+  if (card) { card.classList.add('active'); card.scrollIntoView({ behavior:'smooth', block:'nearest' }); }
+
+  if (map) map.panTo([activeStation.lat, activeStation.lng]);
+
+  // Refresh marker icons for prev and current
+  if (prev) refreshMarkerIcon(prev);
+  refreshMarkerIcon(id);
+
+  // Open popup on map
+  if (markers[id]) markers[id].openPopup();
+
+  if (activeStation.free_slots > 0) openSlotDrawer(id);
+}
+
+// ═══════════════════════════════════════════════════════════
+// SLOT DRAWER
+// ═══════════════════════════════════════════════════════════
+function openSlotDrawer(stationId) {
+  bookingStation = stations.find(s => s.id === stationId);
+  if (!bookingStation) return;
+  pickedSlot = null;
+
+  document.getElementById('drawer-title').textContent = bookingStation.name;
+  document.getElementById('drawer-sub').textContent =
+    `${bookingStation.distance_km}km · ₹${bookingStation.rate_per_unit}/unit · ${bookingStation.power_kw}kW ${bookingStation.charger_type}`;
+
+  const grid = document.getElementById('time-grid');
+  grid.innerHTML = bookingStation.slots.map(sl => `
+    <div class="tslot ${sl.status}" id="tslot-${sl.id}" onclick="pickSlot('${sl.id}','${sl.time_label}','${sl.status}')">
+      ${sl.time_label}
+    </div>`).join('');
+
+  const btn = document.getElementById('drawer-book-btn');
+  btn.disabled = true;
+  btn.textContent = 'Choose a slot to book';
+
+  document.getElementById('slot-drawer').classList.add('open');
+}
+
+function closeDrawer() {
+  document.getElementById('slot-drawer').classList.remove('open');
+}
+
+function pickSlot(slotId, timeLabel, status) {
+  if (status === 'full') return;
+  document.querySelectorAll('.tslot').forEach(t => t.classList.remove('picked'));
+  document.getElementById('tslot-'+slotId)?.classList.add('picked');
+  pickedSlot = { id: slotId, time_label: timeLabel };
+  const btn = document.getElementById('drawer-book-btn');
+  btn.disabled = false;
+  btn.textContent = `Book ${timeLabel} slot →`;
+}
+
+// ═══════════════════════════════════════════════════════════
+// BOOKING MODAL
+// ═══════════════════════════════════════════════════════════
+function openBookingModal() {
+  if (!currentUser) {
+    toast('Please sign in first to book a slot', 'err');
+    openUserModal();
+    return;
+  }
+  if (!bookingStation) return;
+
+  const today = new Date().toLocaleDateString('en-IN', {weekday:'short',month:'short',day:'numeric'});
+  document.getElementById('bm-station').textContent = bookingStation.name;
+  document.getElementById('bm-sub').textContent = bookingStation.address;
+  document.getElementById('bm-date').textContent = today;
+  document.getElementById('bm-time').textContent = pickedSlot ? pickedSlot.time_label : 'Select below';
+  document.getElementById('bm-type').textContent = `${bookingStation.charger_type} · ${bookingStation.power_kw}kW`;
+  document.getElementById('bm-rate').textContent = `₹${bookingStation.rate_per_unit}/unit`;
+  document.getElementById('bm-cost').textContent = `~₹${Math.round(bookingStation.rate_per_unit * 5)}–₹${Math.round(bookingStation.rate_per_unit * 8)}`;
+
+  const grid = document.getElementById('modal-time-grid');
+  grid.innerHTML = bookingStation.slots.map(sl => `
+    <div class="tslot ${sl.status} ${pickedSlot?.id===sl.id?'picked':''}" id="mtslot-${sl.id}" onclick="pickModalSlot('${sl.id}','${sl.time_label}','${sl.status}')">
+      ${sl.time_label}
+    </div>`).join('');
+
+  document.getElementById('booking-form-view').style.display = 'block';
+  document.getElementById('booking-success').classList.remove('show');
+  document.getElementById('booking-overlay').classList.add('show');
+}
+
+function pickModalSlot(id, label, status) {
+  if (status === 'full') return;
+  document.querySelectorAll('#modal-time-grid .tslot').forEach(t => t.classList.remove('picked'));
+  document.getElementById('mtslot-'+id)?.classList.add('picked');
+  pickedSlot = { id, time_label: label };
+  document.getElementById('bm-time').textContent = label;
+}
+
+async function confirmBooking() {
+  if (!pickedSlot) { toast('Please select a time slot', 'err'); return; }
+  if (!currentUser) { toast('Sign in to book', 'err'); return; }
+
+  let bookingId;
+  if (backendOnline) {
+    const resp = await apiFetch('/api/bookings', {
+      method: 'POST',
+      body: JSON.stringify({ user_id: currentUser.id, station_id: bookingStation.id, slot_id: pickedSlot.id })
+    });
+    if (!resp) { toast('Booking failed — server error', 'err'); return; }
+    bookingId = resp.booking_id;
+  } else {
+    bookingId = 'CHN-' + Math.random().toString(36).slice(2,8).toUpperCase();
+    const st = stations.find(s => s.id === bookingStation.id);
+    const sl = st?.slots.find(s => s.id === pickedSlot.id);
+    if (sl) sl.status = 'full';
+    renderList();
+    renderMapMarkers();
+  }
+
+  document.getElementById('booking-code').textContent = bookingId;
+  document.getElementById('booking-form-view').style.display = 'none';
+  document.getElementById('booking-success').classList.add('show');
+  closeDrawer();
+  toast('🎉 Slot booked! ' + bookingId, 'ok');
+
+  const hist = JSON.parse(localStorage.getItem('ev_bookings') || '[]');
+  hist.unshift({ id: bookingId, station: bookingStation.name, time: pickedSlot.time_label, date: new Date().toLocaleDateString() });
+  localStorage.setItem('ev_bookings', JSON.stringify(hist.slice(0,20)));
+}
+
+// ═══════════════════════════════════════════════════════════
+// USER
+// ═══════════════════════════════════════════════════════════
+function openUserModal() {
+  if (currentUser) {
+    document.getElementById('user-signin-view').style.display = 'none';
+    document.getElementById('user-profile-view').style.display = 'block';
+    document.getElementById('up-email').textContent = currentUser.email;
+    document.getElementById('up-vehicle').textContent = currentUser.vehicle || '—';
+    document.getElementById('up-phone').textContent = currentUser.phone || '—';
+    renderMyBookings();
+  } else {
+    document.getElementById('user-signin-view').style.display = 'block';
+    document.getElementById('user-profile-view').style.display = 'none';
+  }
+  document.getElementById('user-overlay').classList.add('show');
+}
+
+async function saveUser() {
+  const name = document.getElementById('u-name').value.trim();
+  const email = document.getElementById('u-email').value.trim();
+  const phone = document.getElementById('u-phone').value.trim();
+  const vehicle = document.getElementById('u-vehicle').value.trim();
+  if (!name || !email) { toast('Name and email required', 'err'); return; }
+
+  let user;
+  if (backendOnline) {
+    user = await apiFetch('/api/users', { method:'POST', body: JSON.stringify({ name, email, phone, vehicle }) });
+    if (!user) { toast('Server error', 'err'); return; }
+  } else {
+    user = { id: 'demo-' + Date.now(), name, email, phone, vehicle };
+  }
+
+  currentUser = user;
+  localStorage.setItem('ev_user', JSON.stringify(user));
+  updateUserNav();
+  closeModal('user-overlay');
+  toast(`Welcome, ${name}!`, 'ok');
+}
+
+function updateUserNav() {
+  if (currentUser) {
+    document.getElementById('user-avatar').textContent = currentUser.name[0].toUpperCase();
+    document.getElementById('user-btn-label').textContent = currentUser.name.split(' ')[0];
+  } else {
+    document.getElementById('user-avatar').textContent = '?';
+    document.getElementById('user-btn-label').textContent = 'Sign In';
+  }
+}
+
+function signOut() {
+  currentUser = null;
+  localStorage.removeItem('ev_user');
+  updateUserNav();
+  closeModal('user-overlay');
+  toast('Signed out', 'ok');
+}
+
+function renderMyBookings() {
+  const hist = JSON.parse(localStorage.getItem('ev_bookings') || '[]');
+  const el = document.getElementById('my-bookings-list');
+  if (!hist.length) { el.innerHTML = '<div style="font-size:0.8rem;color:var(--text3)">No bookings yet.</div>'; return; }
+  el.innerHTML = hist.slice(0,5).map(b => `
+    <div style="background:var(--bg3);border-radius:6px;padding:0.6rem 0.75rem;margin-bottom:0.4rem;font-size:0.78rem">
+      <div style="font-weight:600;margin-bottom:2px">${b.station}</div>
+      <div style="color:var(--text2)">${b.date} · ${b.time} · <span style="color:var(--accent);font-family:'DM Mono',monospace">${b.id}</span></div>
+    </div>`).join('');
+}
+
+function showUserBookings() { openUserModal(); }
+
+// ═══════════════════════════════════════════════════════════
+// GEOCODING (geocode.maps.co — free, no key required)
+// ═══════════════════════════════════════════════════════════
+let geocodeTimer = null;
+let userMarker = null;
+
+async function geocodeQuery(query) {
+  const base = 'https://geocode.maps.co/search';
+  const url  = GEOCODE_API_KEY
+    ? `${base}?q=${encodeURIComponent(query)}&api_key=${GEOCODE_API_KEY}`
+    : `${base}?q=${encodeURIComponent(query)}`;
+  try {
+    const r = await fetch(url);
+    if (!r.ok) throw new Error(r.status);
+    return await r.json(); // array of results
+  } catch (e) {
+    console.error('Geocode error:', e);
+    return [];
+  }
+}
+
+// Called on every keystroke — shows suggestions after 400ms debounce
+function onSearchInput() {
+  const q = document.getElementById('search-input').value.trim();
+  clearTimeout(geocodeTimer);
+  hideSuggestions();
+
+  // Still filter the station list text-search in real time
+  renderList();
+
+  if (q.length < 3) return;
+
+  geocodeTimer = setTimeout(async () => {
+    showSpinner(true);
+    const results = await geocodeQuery(q);
+    showSpinner(false);
+    if (results && results.length > 0) showSuggestions(results.slice(0, 5));
+  }, 400);
+}
+
+// Called on Enter or 🔍 button — geocodes and pans map
+async function geocodeAndPan() {
+  const q = document.getElementById('search-input').value.trim();
+  hideSuggestions();
+  if (!q) return;
+
+  showSpinner(true);
+  const results = await geocodeQuery(q);
+  showSpinner(false);
+
+  if (!results || results.length === 0) {
+    toast('Location not found. Try a different query.', 'err');
+    return;
+  }
+
+  applyGeoResult(results[0]);
+}
+
+function applyGeoResult(result) {
+  const lat = parseFloat(result.lat);
+  const lng = parseFloat(result.lon);
+  const label = result.display_name;
+
+  userLat = lat;
+  userLng = lng;
+
+  // Update the search input with the resolved name (first part only)
+  const shortName = label.split(',').slice(0, 2).join(',');
+  document.getElementById('search-input').value = shortName;
+  hideSuggestions();
+
+  // Remove old user marker if present
+  if (userMarker) map.removeLayer(userMarker);
+
+  // Add new marker at geocoded location
+  const icon = L.divIcon({
+    className: '',
+    html: `<div style="width:16px;height:16px;background:#38bdf8;border-radius:50%;border:3px solid #080c18;box-shadow:0 0 0 4px rgba(56,189,248,0.25);animation:pulse 2s infinite"></div>`,
+    iconSize: [16, 16],
+    iconAnchor: [8, 8],
+  });
+  userMarker = L.marker([lat, lng], { icon, zIndexOffset: 999 })
+    .addTo(map)
+    .bindTooltip(`📍 ${shortName}`, { permanent: false });
+
+  map.setView([lat, lng], 14);
+  toast(`📍 Moved to ${shortName}`, 'ok');
+
+  // Re-fetch stations for new location
+  fetchAndRender();
+}
+
+function showSuggestions(results) {
+  const box = document.getElementById('geo-suggestions');
+  box.innerHTML = results.map((r, i) => {
+    const parts = r.display_name.split(',');
+    const main = parts[0];
+    const sub  = parts.slice(1, 3).join(',').trim();
+    return `<div class="geo-sugg-item" onclick="pickSuggestion(${i})">
+      <strong>${main}</strong>${sub ? ' <span style="font-size:0.72rem;opacity:0.7">— ' + sub + '</span>' : ''}
+    </div>`;
+  }).join('');
+  box.__results = results;
+  box.classList.add('show');
+}
+
+function pickSuggestion(index) {
+  const box = document.getElementById('geo-suggestions');
+  applyGeoResult(box.__results[index]);
+}
+
+function hideSuggestions() {
+  const box = document.getElementById('geo-suggestions');
+  box.classList.remove('show');
+  box.innerHTML = '';
+}
+
+function showSpinner(on) {
+  document.getElementById('geo-spinner').style.display = on ? 'block' : 'none';
+}
+
+// Close suggestions when clicking outside
+document.addEventListener('click', e => {
+  if (!e.target.closest('#search-input') && !e.target.closest('#geo-suggestions')) hideSuggestions();
+});
+
+// ═══════════════════════════════════════════════════════════
+// FILTERS & SEARCH
+// ═══════════════════════════════════════════════════════════
+function chipFilter(btn, mode) {
+  document.querySelectorAll('.chip').forEach(c => c.classList.remove('on'));
+  btn.classList.add('on');
+  chipMode = mode;
+  renderList();
+}
+
+function filterStations() { renderList(); }
+
+function sortStations(by) {
+  document.querySelectorAll('.chip').forEach(c => c.classList.remove('on'));
+  if (by === 'score') stations.sort((a,b) => b.score - a.score);
+  if (by === 'dist') stations.sort((a,b) => a.distance_km - b.distance_km);
+  renderList();
+  renderMapMarkers();
+}
+
+// ═══════════════════════════════════════════════════════════
+// GEOLOCATION
+// ═══════════════════════════════════════════════════════════
+function locateMe() {
+  if (!navigator.geolocation) { toast('Geolocation not supported', 'err'); return; }
+  navigator.geolocation.getCurrentPosition(
+    pos => {
+      userLat = pos.coords.latitude;
+      userLng = pos.coords.longitude;
+      if (map) map.panTo([userLat, userLng]);
+      toast('Location updated', 'ok');
+      fetchAndRender();
+    },
+    () => toast('Could not get location', 'err')
+  );
+}
+
+// ═══════════════════════════════════════════════════════════
+// UTILS
+// ═══════════════════════════════════════════════════════════
+function closeModal(id) { document.getElementById(id).classList.remove('show'); }
+
+function toast(msg, type='ok') {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.className = 'toast show ' + type;
+  clearTimeout(t._timer);
+  t._timer = setTimeout(() => t.className = 'toast', 3200);
+}
+
+// ═══════════════════════════════════════════════════════════
+// INIT
+// ═══════════════════════════════════════════════════════════
+updateUserNav();
+document.addEventListener('DOMContentLoaded', initMap);
+</script>
+</body>
+</html>
